@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     
     # AI Services
+    GEMINI_COACHING_MODEL: Optional[str] = None
     GEMINI_API_KEY: str = "your-gemini-api-key"
     DEEPGRAM_API_KEY: str = "your-deepgram-api-key"
     

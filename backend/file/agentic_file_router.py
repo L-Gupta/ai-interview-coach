@@ -1,189 +1,128 @@
-"""
-Updated File Router - Uses Agentic Pipeline
-This is a drop-in replacement for your existing file_router.py
-"""
+"""Authenticated endpoints for storing resumes and checking their availability."""
+import os
+from pathlib import Path
+from uuid import uuid4
 
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
-from file.file_upload import save_resume_and_init_reports
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy.orm import Session
+
 from auth.dependencies import get_current_active_user
+from core.config import settings
+from database.session import get_db
+from file.resume_text import load_resume_text
+from models.database import Resume, User
 
-# OPTION 1: Use the full agentic pipeline
-from file.agentic_file_controller import run_pipeline
-
-# OPTION 2: Use individual agentic components (commented out)
-# from file.agentic_file_parse import parse_resume, save_parsed_text_to_file
-# from file.agentic_file_chunk import chunk_text_by_paragraph, save_chunks_to_file
-# from file.agentic_file_embed import embed_chunks, load_chunks_from_file
-# from file.file_pinecone import upsert_embeddings
 
 router = APIRouter(tags=["Resume upload"])
 
 
-@router.post("/upload-resume")
-async def upload_resume(file: UploadFile = File(...), resume_id: str = Form(None)):
-    """
-    Upload and process resume using agentic AI pipeline.
-    
-    The agent will:
-    1. Intelligently detect and parse the file format
-    2. Chunk the content based on semantic structure
-    3. Embed chunks with automatic retry on failures
-    4. Upload to Pinecone with validation
-    
-    All steps are monitored and errors are handled automatically.
-    """
-    
-    # Validate file type
-    if not file.filename.lower().endswith((".pdf", ".docx")):
-        raise HTTPException(
-            status_code=400,
-            detail="Only PDF and DOCX files are allowed."
-        )
-    
-    try:
-        # Step 1: Save file and initialize report directories
-        save_filename, safe_resume_id = save_resume_and_init_reports(file, resume_id or None)
-        
-        print(f"\n{'='*60}")
-        print(f"📤 Resume Upload Started")
-        print(f"{'='*60}")
-        print(f"Original filename: {file.filename}")
-        print(f"Saved as: {save_filename}")
-        print(f"Resume ID: {safe_resume_id}")
-        print(f"{'='*60}\n")
-        
-        # Step 2: Run agentic pipeline
-        # This single function call orchestrates everything with AI agents
-        result = run_pipeline(save_filename, resume_id=safe_resume_id)
-        
-        # Step 3: Return detailed results
-        return {
-            "message": result.get("message", "Resume processed"),
-            "status": result.get("status", "unknown"),
-            "filename": save_filename,
-            "resume_id": safe_resume_id,
-            "chunks_created": result.get("chunks", 0),
-            "agent_summary": result.get("agent_summary", ""),
-            **result  # Include any additional fields from the agent
-        }
-    
-    except HTTPException:
-        # Re-raise HTTP exceptions
-        raise
-    
-    except Exception as e:
-        # Log the full error for debugging
-        import traceback
-        print("\n❌ UPLOAD FAILED:")
-        traceback.print_exc()
-        
-        # Return user-friendly error
-        raise HTTPException(
-            status_code=500,
-            detail=f"Resume processing failed: {str(e)}"
-        )
+def _owned_resume(db: Session, user: User, resume_id: str) -> Resume:
+    """Find the resume through the authenticated owner's records."""
+    resume = db.query(Resume).filter_by(user_id=user.id, resume_id=resume_id).first()
+    if resume is None:
+        raise HTTPException(status_code=404, detail="Resume not found")
+    return resume
 
 
-# Optional: Endpoint to check pipeline status
-@router.get("/resume-status/{resume_id}")
-async def check_resume_status(resume_id: str):
-    """
-    Check if a resume has been fully processed.
-    
-    Returns status of each pipeline step.
-    """
-    from pathlib import Path
-    
-    upload_dir = Path("file/uploads")
-    reports_dir = Path("end/reports")
-    
-    status = {
-        "resume_id": resume_id,
-        "uploaded": False,
-        "parsed": False,
-        "chunked": False,
-        "embedded": False,
-        "reports_initialized": False
-    }
-    
-    # Check if files exist
-    status["uploaded"] = any([
-        (upload_dir / f"{resume_id}.pdf").exists(),
-        (upload_dir / f"{resume_id}.docx").exists()
-    ])
-    
-    status["parsed"] = (upload_dir / f"{resume_id}_parsed.txt").exists()
-    status["chunked"] = (upload_dir / f"{resume_id}_chunks.txt").exists()
-    status["reports_initialized"] = (reports_dir / resume_id).exists()
-    
-    # Embeddings are in Pinecone, so we assume if chunks exist, embeddings do too
-    status["embedded"] = status["chunked"]
-    
-    # Overall status
-    all_complete = all([
-        status["parsed"],
-        status["chunked"],
-        status["embedded"]
-    ])
-    
-    status["overall_status"] = "complete" if all_complete else "incomplete"
-    
-    return status
-
-
-# Optional: Manual pipeline trigger (for re-processing)
-@router.post("/reprocess-resume/{resume_id}")
-async def reprocess_resume(resume_id: str):
-    """
-    Re-run the pipeline on an already uploaded resume.
-    
-    Useful if initial processing failed or you want to use new chunking strategy.
-    """
-    from pathlib import Path
-    
-    upload_dir = Path("file/uploads")
-    
-    # Find the uploaded file
-    pdf_path = upload_dir / f"{resume_id}.pdf"
-    docx_path = upload_dir / f"{resume_id}.docx"
-    
-    if pdf_path.exists():
-        filename = f"{resume_id}.pdf"
-    elif docx_path.exists():
-        filename = f"{resume_id}.docx"
-    else:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No resume file found for {resume_id}"
-        )
-    
-    try:
-        # Re-run the agentic pipeline
-        result = run_pipeline(filename, resume_id=resume_id)
-        
-        return {
-            "message": "Resume reprocessed",
-            "resume_id": resume_id,
-            **result
-        }
-    
-    except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Reprocessing failed: {str(e)}"
-        )
-
-
-# Optional: Get pipeline logs/reasoning
-@router.get("/pipeline-logs/{resume_id}")
-async def get_pipeline_logs(resume_id: str):
-    """
-    Get detailed logs of how the agent processed this resume.
-    
-    (This would require storing agent reasoning, which isn't implemented yet)
-    """
+def _resume_status(resume: Resume) -> dict:
+    """Describe the local extraction status with public metadata only."""
     return {
-        "message": "Pipeline logging not yet implemented",
-        "resume_id": resume_id,
-        "suggestion": "Check server console for verbose agent output"
+        "resume_id": resume.resume_id,
+        "filename": resume.filename,
+        "uploaded_at": resume.uploaded_at,
+        "processed": resume.processed,
+        "status": "success" if resume.processed else "incomplete",
+        "overall_status": "complete" if resume.processed else "incomplete",
     }
+
+
+@router.post("/upload-resume")
+def upload_resume(
+    file: UploadFile = File(...),
+    resume_id: str = Form(None),
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Store and validate PDF/DOCX locally with a server-generated identifier."""
+    original_name = Path(file.filename or "").name
+    extension = Path(original_name).suffix.lower()
+    if extension not in {".pdf", ".docx"}:
+        raise HTTPException(status_code=400, detail="Only PDF and DOCX files are allowed")
+
+    # Keep accepting legacy callers' optional form field. Use server-owned IDs
+    # and paths even when two users upload with the same client identifier.
+    document_id = uuid4().hex
+    upload_dir = Path(settings.UPLOAD_DIR).resolve()
+    upload_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stored_path = upload_dir / f"{document_id}{extension}"
+
+    descriptor = os.open(stored_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    committed = False
+    try:
+        written = 0
+        with os.fdopen(descriptor, "wb") as destination:
+            while block := file.file.read(64 * 1024):
+                written += len(block)
+                if written > settings.MAX_UPLOAD_SIZE:
+                    raise HTTPException(status_code=413, detail="Resume exceeds the upload limit")
+                destination.write(block)
+
+        text, complete = load_resume_text(str(stored_path))
+        if not text:
+            raise HTTPException(status_code=422, detail="Resume has no readable PDF or DOCX text")
+        resume = Resume(
+            resume_id=document_id,
+            user_id=current_user.id,
+            filename=original_name,
+            file_path=str(stored_path),
+            processed=True,
+        )
+        db.add(resume)
+        db.flush()
+        response = _resume_status(resume)
+        db.commit()
+        committed = True
+        return {
+            **response,
+            "message": "Resume processed locally",
+            "text_complete": complete,
+        }
+    finally:
+        if not committed:
+            db.rollback()
+            stored_path.unlink(missing_ok=True)
+
+
+@router.get("/resume-status/{resume_id}")
+def check_resume_status(
+    resume_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Get extraction status for a resume owned by the authenticated user."""
+    return _resume_status(_owned_resume(db, current_user, resume_id))
+
+
+@router.post("/reprocess-resume/{resume_id}")
+def reprocess_resume(
+    resume_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Validate a previously stored resume without external processing."""
+    resume = _owned_resume(db, current_user, resume_id)
+    text, complete = load_resume_text(resume.file_path)
+    resume.processed = bool(text)
+    db.commit()
+    return {**_resume_status(resume), "text_complete": complete}
+
+
+@router.get("/pipeline-logs/{resume_id}")
+def get_pipeline_logs(
+    resume_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Return availability metadata without exposing resume content or traces."""
+    resume = _owned_resume(db, current_user, resume_id)
+    return {**_resume_status(resume), "message": "Local extraction provides status metadata only"}

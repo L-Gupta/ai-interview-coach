@@ -42,7 +42,8 @@ class ResumeUploadResponse(BaseModel):
 # ============= Interview Session Schemas =============
 class InterviewSessionCreate(BaseModel):
     resume_id: str
-    job_role: str
+    job_role: str = Field(min_length=1, max_length=160, pattern=r"\S")
+    allow_model_feedback: bool = False
 
 class InterviewSessionResponse(BaseModel):
     session_id: str
@@ -57,6 +58,7 @@ class InterviewSessionResponse(BaseModel):
 class QuestionResponse(BaseModel):
     question_number: int
     question_text: str
+    competency: str
     session_id: str
 
 class AnswerSubmit(BaseModel):

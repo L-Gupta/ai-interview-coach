@@ -1,84 +1,105 @@
-import React, { useState, useRef } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import AnalysisComponent from './AnalysisComponent';
-import QuestionComponent from './QuestionComponent';
-import AVComponent from './AVComponent';
-import { exitInterview } from './exit';
-import './interview.css';
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { endInterview, getNextQuestion, submitAnswer } from '../../api';
+import AnalysisComponent, { displayLabel } from './AnalysisComponent';
 
-function InterviewComponent() {
-  const location = useLocation();
+export default function InterviewComponent({ onUnauthorized }) {
+  const { sessionId } = useParams();
   const navigate = useNavigate();
-  const videoRef = useRef();
-  const { resumeId, role } = location.state || {};
+  const [question, setQuestion] = useState(null);
+  const [answer, setAnswer] = useState('');
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [staleQuestion, setStaleQuestion] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const reportPath = `/summary/${sessionId}`;
 
-  const [transcript, setTranscript] = useState('');
-  const [currentQuestionId, setCurrentQuestionId] = useState('q1');
-  const [tone, setTone] = useState([]);
-  const [emotion, setEmotion] = useState([]);
-  const [currentQuestion, setCurrentQuestion] = useState("");
-  const [interviewEnd, setInterviewEnd] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    getNextQuestion(sessionId, controller.signal).then(setQuestion).catch((failure) => {
+      if (controller.signal.aborted) return;
+      if (failure.status === 401) onUnauthorized();
+      else if (failure.status === 400 && failure.message === 'Interview session is not active') {
+        navigate(reportPath, { replace: true });
+      }
+      else setError(failure.message);
+    });
+    return () => controller.abort();
+  }, [sessionId, onUnauthorized, attempt, navigate, reportPath]);
 
-  const clearTranscript = () => setTranscript('');
+  function nextQuestion() {
+    setStaleQuestion(false);
+    setQuestion(null);
+    setResult(null);
+    setAnswer('');
+    setError('');
+    setAttempt((previous) => previous + 1);
+  }
 
-  const handleExit = async () => {
-    alert("✅ Thank you for your time. Our team will get back to you shortly.");
-    videoRef.current?.stopMediaTracks();
-    setInterviewEnd(true);
-    await exitInterview(resumeId, role, navigate);
-  };
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (!question || !answer.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      setResult(await submitAnswer(sessionId, question, answer.trim()));
+    } catch (failure) {
+      if (failure.status === 401) onUnauthorized();
+      else {
+        setStaleQuestion(failure.status === 409);
+        setError(failure.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function finish() {
+    setBusy(true);
+    setError('');
+    try {
+      if (!result?.interview_complete) await endInterview(sessionId);
+      navigate(reportPath);
+    } catch (failure) {
+      if (failure.status === 401) onUnauthorized();
+      else setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <div className="interview-3col">
-      {/* Left Column: Analysis */}
-      <div className="interview-left">
-        <AnalysisComponent 
-          currentQuestionId={currentQuestionId}
-          tone={tone}
-          emotion={emotion}
-        />
-      </div>
-
-      {/* Center Column: AV Recording */}
-      <div className="interview-center">
-        <div className="video-audio-stack">
-          <AVComponent
-            ref={videoRef}
-            onTranscript={setTranscript}
-            onTone={setTone}
-            onEmotion={setEmotion}
-            resume_id={resumeId}
-            currentQuestionId={currentQuestionId}
-            currentQuestion={currentQuestion}
-          />
-          <div className="exit-wrapper">
-            {!interviewEnd ? (
-              <button className="exit-button" onClick={handleExit}>
-                🚪 Exit Interview
-              </button>
-            ) : (
-              <button className="exit-button" disabled>
-                ⏳ Analyzing Results...
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Right Column: Questions */}
-      <div className="interview-right">
-        <QuestionComponent 
-          resumeId={resumeId} 
-          role={role} 
-          transcript={transcript}
-          setCurrentQuestionId={setCurrentQuestionId}
-          clearTranscript={clearTranscript}
-          setCurrentQuestion={setCurrentQuestion}
-          onReadyToExit = {handleExit}
-        />
-      </div>
-    </div>
+    <section className="practice-panel">
+      <h2>Practice interview</h2>
+      {question && (
+        <>
+          <p className="question-focus">Question {question.question_number} · {displayLabel(question.competency)}</p>
+          <h3>{question.question_text}</h3>
+          {result ? (
+            <section aria-label="Answer feedback">
+              <h3>Answer feedback</h3>
+              <AnalysisComponent assessment={result.analysis?.assessment} />
+              {!result.interview_complete && <button onClick={nextQuestion} disabled={busy}>Next question</button>}
+            </section>
+          ) : (
+            <form className="practice-form" onSubmit={handleSubmit}>
+              <label>
+                Your answer
+                <textarea value={answer} onChange={(event) => setAnswer(event.target.value)} rows={7} maxLength={6000} required />
+              </label>
+              <button type="submit" disabled={busy || staleQuestion || !answer.trim()}>Submit answer</button>
+            </form>
+          )}
+        </>
+      )}
+      {!question && !error && <p role="status">Loading question…</p>}
+      {error && <p role="alert">{error}</p>}
+      {staleQuestion && <button onClick={nextQuestion}>Reload current question</button>}
+      {!question && error && <button onClick={nextQuestion}>Retry loading question</button>}
+      <button className="secondary-button" onClick={finish} disabled={busy}>
+        {result?.interview_complete ? 'View report' : 'Finish practice'}
+      </button>
+    </section>
   );
 }
-
-export default InterviewComponent;

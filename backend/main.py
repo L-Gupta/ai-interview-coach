@@ -1,16 +1,14 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from core.config import settings
 from database.session import init_db
 from api.v1 import auth, interview
 from file.agentic_file_router import router as file_router
-import os
 
 # Initialize FastAPI app
 app = FastAPI(
     title="AI Interview Coach API",
-    description="Agentic interview coaching system with advanced cheating detection",
+    description="Evidence-linked interview practice and coaching",
     version="2.0.0"
 )
 
@@ -29,10 +27,6 @@ app.include_router(auth.router, prefix="/api/v1")
 app.include_router(interview.router, prefix="/api/v1")
 app.include_router(file_router, prefix="/api/v1/file", tags=["File Processing"])
 
-# Serve static files (for reports/media)
-if os.path.exists("./reports"):
-    app.mount("/reports", StaticFiles(directory="./reports"), name="reports")
-
 @app.on_event("startup")
 async def startup_event():
     """Initialize database on startup"""
@@ -48,10 +42,9 @@ async def root():
         "status": "healthy",
         "message": "AI Interview Coach API v2.0",
         "features": [
-            "Agentic question generation",
-            "Advanced cheating detection",
-            "Audio/Video analysis",
-            "Multi-agent orchestration"
+            "Competency-based practice",
+            "Evidence-linked text coaching",
+            "Private session reports"
         ]
     }
 
@@ -60,8 +53,6 @@ async def health_check():
     """Detailed health check"""
     return {
         "status": "healthy",
-        "database": "connected",
-        "agents": "initialized"
     }
 
 if __name__ == "__main__":
