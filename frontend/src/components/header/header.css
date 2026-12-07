@@ -5,7 +5,6 @@
   padding: 16px 32px;
   position: sticky;
   top: 0;
-  width: 100wh;
   z-index: 1000;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
@@ -13,6 +12,8 @@
 .header-container {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
   align-items: center;
 }
 
@@ -22,13 +23,29 @@
   margin: 0;
 }
 
+.nav-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.nav-menu button,
 .nav-menu a {
-  margin-left: 24px;
   color: white;
   text-decoration: none;
   font-weight: 500;
 }
 
+.nav-menu button {
+  border: 0;
+  padding: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nav-menu button:hover,
 .nav-menu a:hover {
   text-decoration: underline;
 }

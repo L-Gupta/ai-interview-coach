@@ -1,148 +1,86 @@
-// API Configuration
-const BASE_URL = process.env.REACT_APP_API_URL || "http://localhost:8000";
+const BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+const TOKEN_KEY = 'access_token';
 
-// Get authorization token from localStorage
-function getAuthToken() {
-  return localStorage.getItem("access_token");
+export function isAuthenticated() {
+  return Boolean(sessionStorage.getItem(TOKEN_KEY));
 }
 
-// Get authorization headers
-function getHeaders(includeAuth = false) {
-  const headers = { "Content-Type": "application/json" };
-  if (includeAuth) {
-    const token = getAuthToken();
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
-  }
-  return headers;
+export function logout() {
+  sessionStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem('refresh_token');
 }
 
-// ============= AUTHENTICATION ENDPOINTS =============
+async function request(path, { method = 'GET', json, form, auth = true, signal } = {}) {
+  const headers = {};
+  const token = sessionStorage.getItem(TOKEN_KEY);
+  if (auth && token) headers.Authorization = `Bearer ${token}`;
+  if (json) headers['Content-Type'] = 'application/json';
 
-export async function register(userData) {
-  const res = await fetch(`${BASE_URL}/api/v1/auth/register`, {
-    method: "POST",
-    headers: getHeaders(false),
-    body: JSON.stringify(userData),
+  const response = await fetch(`${BASE_URL}/api/v1${path}`, {
+    method,
+    headers,
+    body: json ? JSON.stringify(json) : form,
+    signal,
   });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
+
+  if (!response.ok) {
+    let message = 'The request could not be completed. Please try again.';
+    if (response.status < 500) {
+      const data = await response.json().catch(() => null);
+      if (typeof data?.detail === 'string') message = data.detail;
+    }
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
+  }
+
+  return response.json();
+}
+
+export function register(user) {
+  return request('/auth/register', { method: 'POST', json: user, auth: false });
 }
 
 export async function login(credentials) {
-  const res = await fetch(`${BASE_URL}/api/v1/auth/login`, {
-    method: "POST",
-    headers: getHeaders(false),
-    body: JSON.stringify(credentials),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  const data = await res.json();
-  if (data.access_token) {
-    localStorage.setItem("access_token", data.access_token);
-    localStorage.setItem("refresh_token", data.refresh_token || "");
-  }
-  return data;
+  const result = await request('/auth/login', { method: 'POST', json: credentials, auth: false });
+  sessionStorage.setItem(TOKEN_KEY, result.access_token);
 }
 
-export async function logout() {
-  localStorage.removeItem("access_token");
-  localStorage.removeItem("refresh_token");
+export function uploadResume(file) {
+  const form = new FormData();
+  form.append('file', file);
+  return request('/file/upload-resume', { method: 'POST', form });
 }
 
-export function isAuthenticated() {
-  return !!getAuthToken();
+export function getResumeStatus(resumeId) {
+  return request(`/file/resume-status/${encodeURIComponent(resumeId)}`);
 }
 
-// ============= INTERVIEW ENDPOINTS =============
-
-export async function startInterview(sessionData) {
-  const res = await fetch(`${BASE_URL}/api/v1/interview/start`, {
-    method: "POST",
-    headers: getHeaders(true),
-    body: JSON.stringify(sessionData),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
+export function startInterview(settings) {
+  return request('/interview/start', { method: 'POST', json: settings });
 }
 
-export async function getNextQuestion(sessionId) {
-  const res = await fetch(`${BASE_URL}/api/v1/interview/${sessionId}/question`, {
-    method: "GET",
-    headers: getHeaders(true),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
+function interviewPath(sessionId, operation) {
+  return `/interview/${encodeURIComponent(sessionId)}/${operation}`;
 }
 
-export async function submitAnswer(sessionId, answerData) {
-  const res = await fetch(`${BASE_URL}/api/v1/interview/${sessionId}/submit-answer`, {
-    method: "POST",
-    headers: getHeaders(true),
-    body: JSON.stringify(answerData),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
+export function getNextQuestion(sessionId, signal) {
+  return request(interviewPath(sessionId, 'question'), { signal });
 }
 
-export async function getInterviewReport(sessionId) {
-  const res = await fetch(`${BASE_URL}/api/v1/interview/${sessionId}/report`, {
-    method: "GET",
-    headers: getHeaders(true),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
+export function submitAnswer(sessionId, question, answer) {
+  const form = new FormData();
+  form.append('question_number', String(question.question_number));
+  form.append('question_text', question.question_text);
+  form.append('answer_text', answer);
+  return request(interviewPath(sessionId, 'answer'), { method: 'POST', form });
 }
 
-export async function endInterview(sessionId) {
-  const res = await fetch(`${BASE_URL}/api/v1/interview/${sessionId}/end`, {
-    method: "POST",
-    headers: getHeaders(true),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
+export function getInterviewReport(sessionId, signal) {
+  return request(interviewPath(sessionId, 'report'), { signal });
 }
 
-// ============= RESUME ENDPOINTS =============
-
-export async function uploadResume(file, resumeId = null) {
-  const formData = new FormData();
-  formData.append("file", file);
-  formData.append("resume_id", resumeId || file.name.split('.')[0]);
-
-  const res = await fetch(`${BASE_URL}/api/v1/file/upload-resume`, {
-    method: "POST",
-    headers: { "Authorization": `Bearer ${getAuthToken()}` },
-    body: formData,
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-export async function getResumeStatus(resumeId) {
-  const res = await fetch(`${BASE_URL}/api/v1/file/resume-status/${resumeId}`, {
-    headers: getHeaders(true),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-export async function reprocessResume(resumeId) {
-  const res = await fetch(`${BASE_URL}/api/v1/file/reprocess-resume/${resumeId}`, {
-    method: "POST",
-    headers: getHeaders(true),
-  });
-  if (!res.ok) throw new Error(await res.text());
-  return res.json();
-}
-
-// ============= HEALTH CHECK =============
-
-export async function healthCheck() {
-  try {
-    const res = await fetch(`${BASE_URL}/health`);
-    return res.ok;
-  } catch (error) {
-    return false;
-  }
+export function endInterview(sessionId) {
+  return request(interviewPath(sessionId, 'end'), { method: 'POST' });
 }

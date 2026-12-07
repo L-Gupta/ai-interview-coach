@@ -32,11 +32,11 @@ async def get_current_user(
             detail="Invalid token type"
         )
     
-    user_id: int = payload.get("sub")
-    if user_id is None:
+    subject = payload.get("sub")
+    if not isinstance(subject, str) or not subject.isascii() or not subject.isdecimal():
         raise credentials_exception
     
-    user = db.query(User).filter(User.id == user_id).first()
+    user = db.query(User).filter(User.id == int(subject)).first()
     if user is None:
         raise credentials_exception
     

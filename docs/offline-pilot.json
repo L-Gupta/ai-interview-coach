@@ -1,0 +1,54 @@
+{
+  "baseline": {
+    "assessment": {
+      "cases": 9,
+      "judge_stub_calls": 0,
+      "expected_abstentions": 3,
+      "appropriate_abstentions": 0,
+      "expected_assessments": 6,
+      "assessments_returned": 0,
+      "expected_claim_labels": 5,
+      "correct_claim_labels": 0,
+      "citations_returned": 0,
+      "citations_found_in_source": 0,
+      "unsupported_decisive_claims": 0,
+      "decisive_claims": 0
+    },
+    "question_policy": {
+      "turns": 5,
+      "distinct_competencies": 1,
+      "exact_duplicate_questions": 4,
+      "unstructured_generator_stub_calls": 5
+    },
+    "local_elapsed_ms": 33.322,
+    "paid_calls": 0,
+    "model_tokens": 0,
+    "api_cost_usd": 0
+  },
+  "improved": {
+    "assessment": {
+      "cases": 9,
+      "judge_stub_calls": 8,
+      "expected_abstentions": 3,
+      "appropriate_abstentions": 3,
+      "expected_assessments": 6,
+      "assessments_returned": 6,
+      "expected_claim_labels": 5,
+      "correct_claim_labels": 5,
+      "citations_returned": 21,
+      "citations_found_in_source": 21,
+      "unsupported_decisive_claims": 0,
+      "decisive_claims": 3
+    },
+    "question_policy": {
+      "turns": 5,
+      "distinct_competencies": 4,
+      "exact_duplicate_questions": 0,
+      "unstructured_generator_stub_calls": 0
+    },
+    "local_elapsed_ms": 0.875,
+    "paid_calls": 0,
+    "model_tokens": 0,
+    "api_cost_usd": 0
+  }
+}
