@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: |
+          # Only what the tests need. The full requirements.txt adds large audio and video packages.
+          pip install fastapi httpx requests python-multipart pydantic-settings email-validator sqlalchemy pyjwt "python-jose[cryptography]" "passlib[bcrypt]" "bcrypt>=4.1.2,<5" PyMuPDF python-docx
+          npm ci --prefix frontend
+      - run: bash scripts/verify.sh
